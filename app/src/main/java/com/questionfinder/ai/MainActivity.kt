@@ -238,18 +238,50 @@ class MainActivity : Activity() {
                 setTextColor(0xFF1E293B.toInt())
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(Button(this).apply {
+                text = "Rename"
+                setOnClickListener { renamePdf(path, name) }
+            })
+            row.addView(Button(this).apply {
                 text = "Delete"
                 setOnClickListener {
-                    pdfs.remove(path)
-                    File(path).delete()
-                    savePdfs()
-                    renderPdfs()
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Delete PDF?")
+                        .setMessage("Remove ${name} from your saved library?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            pdfs.remove(path)
+                            File(path).delete()
+                            savePdfs()
+                            renderPdfs()
+                        }
+                        .show()
                 }
             })
             listArea.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 8 })
         }
+    }
+
+    private fun renamePdf(path: String, oldName: String) {
+        val editor = EditText(this).apply {
+            setText(oldName)
+            setSelection(text.length)
+            hint = "PDF name"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Rename PDF")
+            .setView(editor)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = editor.text.toString().trim()
+                if (newName.isNotEmpty()) {
+                    pdfs[path] = newName
+                    savePdfs()
+                    renderPdfs()
+                } else toast("Name cannot be empty")
+            }
+            .show()
     }
 
     private fun searchPdfs(queryOverride: String? = null) {
