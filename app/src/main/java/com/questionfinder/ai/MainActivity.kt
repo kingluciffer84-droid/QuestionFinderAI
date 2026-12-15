@@ -1,6 +1,6 @@
 package com.questionfinder.ai
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -24,7 +24,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("pdf_library", MODE_PRIVATE) }
     private val pdfs = linkedMapOf<String, String>() // local file path -> display name
     private val executor = Executors.newSingleThreadExecutor()
