@@ -1,10 +1,10 @@
 package com.questionfinder.ai
 
 import androidx.activity.ComponentActivity
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -15,6 +15,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.android.gms.mlkit.documentscanner.GmsDocumentScanning
+import com.google.android.gms.mlkit.documentscanner.GmsDocumentScannerOptions
+import com.google.android.gms.mlkit.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -26,19 +29,33 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("pdf_library", MODE_PRIVATE) }
-    private val pdfs = linkedMapOf<String, String>() // local file path -> display name
+    private val pdfs = linkedMapOf<String, String>()
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var listArea: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var status: TextView
 
-    private val galleryPicker = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetContent()
-    ) { uri -> if (uri != null) scanImageUri(uri) }
+    private val documentScannerOptions by lazy {
+        GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(1)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+    }
 
-    private val cameraPicker = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
-    ) { bitmap -> if (bitmap != null) scanBitmap(bitmap) else toast("Photo not captured") }
+    private val scannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode == RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
+            val imageUri = scanResult?.pages?.firstOrNull()?.imageUri
+            if (imageUri != null) scanImageUri(imageUri)
+            else toast("No scanned page received")
+        } else {
+            status.text = "Your PDF library"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +75,7 @@ class MainActivity : ComponentActivity() {
             text = "Question Finder AI"
             textSize = 26f
             setTextColor(0xFF172554.toInt())
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
             text = "Find questions inside your saved PDF notes"
@@ -70,8 +87,8 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { openPdfPicker() }
         })
         root.addView(Button(this).apply {
-            text = "▣  Scan Question (Camera / Gallery)"
-            setOnClickListener { showScanOptions() }
+            text = "▣  Scan Question (Google Scanner)"
+            setOnClickListener { startGoogleDocumentScanner() }
         })
         searchInput = EditText(this).apply {
             hint = "Scan a question or type keywords"
@@ -87,7 +104,7 @@ class MainActivity : ComponentActivity() {
         status = TextView(this).apply {
             text = "Your PDF library"
             textSize = 16f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(0, 16, 0, 8)
         }
         root.addView(status)
@@ -97,41 +114,37 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
     }
 
-    private fun showScanOptions() {
-        AlertDialog.Builder(this)
-            .setTitle("Scan a question")
-            .setItems(arrayOf("Take a photo", "Choose image from gallery")) { _, which ->
-                if (which == 0) cameraPicker.launch(null) else galleryPicker.launch("image/*")
+    private fun startGoogleDocumentScanner() {
+        status.text = "Opening Google document scanner…"
+        val scanner = GmsDocumentScanning.getClient(documentScannerOptions)
+        scanner.getStartScanIntent(this)
+            .addOnSuccessListener { intentSender ->
+                scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             }
-            .show()
-    }
-
-    private fun scanBitmap(bitmap: Bitmap) {
-        status.text = "Reading question from photo…"
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener { result -> handleScannedText(result.text) }
-            .addOnFailureListener { toast("Could not read the photo. Try a clearer image.") }
-            .addOnCompleteListener { recognizer.close() }
+            .addOnFailureListener { error ->
+                status.text = "Your PDF library"
+                toast("Google Scanner unavailable: ${error.localizedMessage ?: "Please try again"}")
+            }
     }
 
     private fun scanImageUri(uri: Uri) {
+        status.text = "Recognising printed text…"
         try {
-            status.text = "Reading question from image…"
             val image = InputImage.fromFilePath(this, uri)
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             recognizer.process(image)
                 .addOnSuccessListener { result -> handleScannedText(result.text) }
-                .addOnFailureListener { toast("Could not read the image. Try another photo.") }
+                .addOnFailureListener { toast("Could not read this scan. Try a sharper image.") }
                 .addOnCompleteListener { recognizer.close() }
         } catch (e: Exception) {
-            toast("Unable to open this image")
+            status.text = "Your PDF library"
+            toast("Unable to open scanned image")
         }
     }
 
     private fun handleScannedText(text: String) {
         if (text.isBlank()) {
-            toast("No readable question found. Try a clearer, straight photo.")
+            toast("No readable text found. Try a clearer, straight scan.")
             status.text = "Your PDF library"
             return
         }
@@ -194,8 +207,6 @@ class MainActivity : ComponentActivity() {
                 if (existing.exists()) {
                     pdfs[key] = value
                 } else if (key.startsWith("content://")) {
-                    // Migrate PDFs saved by the previous app version from URI references
-                    // into the app's private storage.
                     try {
                         val folder = File(filesDir, "pdf_library").apply { mkdirs() }
                         val safeName = value.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -246,7 +257,7 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Delete PDF?")
-                        .setMessage("Remove ${name} from your saved library?")
+                        .setMessage("Remove $name from your saved library?")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Delete") { _, _ ->
                             pdfs.remove(path)
@@ -284,6 +295,13 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private data class QuestionMatch(
+        val pdfName: String,
+        val pageNumber: Int,
+        val questionNumber: String,
+        val questionText: String
+    )
+
     private fun searchPdfs(queryOverride: String? = null) {
         val query = (queryOverride ?: searchInput.text.toString()).trim()
         if (query.isEmpty()) {
@@ -294,52 +312,108 @@ class MainActivity : ComponentActivity() {
             toast("Add a PDF first")
             return
         }
-        status.text = "Searching saved PDFs…"
+        status.text = "Searching PDFs page by page…"
         executor.execute {
-            val queryLines = query.lines().map { normalize(it) }.filter { it.length >= 4 }
-            val matches = mutableListOf<String>()
+            val queryTokens = normalize(query).split(" ").filter { it.length > 1 }.toSet()
+            val matches = mutableListOf<QuestionMatch>()
             pdfs.toMap().forEach { (path, name) ->
                 try {
                     File(path).inputStream().use { input ->
                         PDDocument.load(input).use { document ->
-                            PDFTextStripper().getText(document).lines().forEach { line ->
-                                val normalized = normalize(line)
-                                val matched = queryLines.any { q ->
-                                    if (normalized.contains(q) || (normalized.length > 8 && q.contains(normalized))) {
-                                        true
-                                    } else {
-                                        val tokens = q.split(" ").filter { it.length > 1 }.toSet()
-                                        val lineTokens = normalized.split(" ").filter { it.length > 1 }.toSet()
-                                        tokens.size >= 3 && tokens.intersect(lineTokens).size.toFloat() / tokens.size >= 0.65f
+                            for (pageNo in 1..document.numberOfPages) {
+                                val stripper = PDFTextStripper().apply {
+                                    startPage = pageNo
+                                    endPage = pageNo
+                                }
+                                val pageText = stripper.getText(document)
+                                val blocks = splitIntoQuestionBlocks(pageText)
+                                blocks.forEach { block ->
+                                    val blockTokens = normalize(block).split(" ").filter { it.length > 1 }.toSet()
+                                    val overlap = if (queryTokens.isEmpty()) 0f else
+                                        queryTokens.intersect(blockTokens).size.toFloat() / queryTokens.size
+                                    val exactPhrase = normalize(block).contains(normalize(query)) ||
+                                        normalize(query).contains(normalize(block).take(100))
+                                    if (exactPhrase || (queryTokens.size >= 3 && overlap >= 0.38f)) {
+                                        val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
+                                        val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
+                                        if (clean.isNotBlank() && matches.none {
+                                                it.pdfName == name && it.pageNumber == pageNo &&
+                                                    it.questionText == clean
+                                            }) {
+                                            matches.add(QuestionMatch(name, pageNo, qNo, clean))
+                                        }
                                     }
                                 }
-                                if (matched && line.isNotBlank()) matches.add("$name\n${line.trim().take(260)}")
                             }
                         }
                     }
                 } catch (e: Exception) {
-                    matches.add("$name\nCould not read PDF: ${e.localizedMessage ?: "unknown error"}")
+                    matches.add(QuestionMatch(name, 0, "—",
+                        "Could not read PDF: ${e.localizedMessage ?: "unknown error"}"))
                 }
             }
             runOnUiThread {
                 listArea.removeAllViews()
                 status.text = "Results (${matches.size})"
-                if (matches.isEmpty()) listArea.addView(TextView(this).apply {
-                    text = "No matching text found. OCR can miss some maths symbols or scanned PDF content."
-                    setPadding(0, 12, 0, 12)
-                }) else matches.forEach { match ->
+                if (matches.isEmpty()) {
                     listArea.addView(TextView(this).apply {
-                        text = match
+                        text = "No matching question found. This PDF may be image-only or the scan may need clearer text."
+                        setPadding(0, 12, 0, 12)
+                    })
+                } else matches.forEach { match ->
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(14, 12, 14, 12)
+                        setBackgroundColor(0xFFFFFFFF.toInt())
+                    }
+                    card.addView(TextView(this).apply {
+                        text = match.pdfName
+                        textSize = 15f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(0xFF172554.toInt())
+                    })
+                    card.addView(TextView(this).apply {
+                        text = "Question No.: ${match.questionNumber}     |     PDF Page: ${if (match.pageNumber > 0) match.pageNumber else "—"}"
+                        textSize = 13f
+                        setTextColor(0xFF2563EB.toInt())
+                        setPadding(0, 5, 0, 7)
+                    })
+                    card.addView(TextView(this).apply {
+                        text = match.questionText
                         textSize = 14f
                         setTextColor(0xFF1E293B.toInt())
-                        setPadding(12, 12, 12, 12)
-                        setBackgroundColor(0xFFFFFFFF.toInt())
-                    }, LinearLayout.LayoutParams(
+                    })
+                    listArea.addView(card, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = 8 })
+                    ).apply { bottomMargin = 9 })
                 }
             }
         }
+    }
+
+    private fun splitIntoQuestionBlocks(pageText: String): List<String> {
+        val lines = pageText.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty()) return emptyList()
+        val blocks = mutableListOf<String>()
+        val current = StringBuilder()
+        var foundQuestionHeadings = false
+        for (line in lines) {
+            val isHeading = QUESTION_START.containsMatchIn(line)
+            if (isHeading) {
+                foundQuestionHeadings = true
+                if (current.isNotEmpty()) blocks.add(current.toString())
+                current.setLength(0)
+            }
+            if (current.isNotEmpty()) current.append(' ')
+            current.append(line)
+        }
+        if (current.isNotEmpty()) blocks.add(current.toString())
+        if (foundQuestionHeadings) return blocks
+
+        return pageText.split(Regex("\\n\\s*\\n"))
+            .map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.length > 12 }
+            .ifEmpty { listOf(lines.joinToString(" ")) }
     }
 
     private fun normalize(value: String): String =
@@ -353,5 +427,8 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    companion object { private const val PICK_PDF = 41 }
+    companion object {
+        private const val PICK_PDF = 41
+        private val QUESTION_START = Regex("^\\s*(?:Q(?:uestion)?\\s*)?(\\d{1,3})\\s*[.)\\]:-]", RegexOption.IGNORE_CASE)
+    }
 }
