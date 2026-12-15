@@ -187,8 +187,27 @@ class MainActivity : Activity() {
         } ?: "PDF document"
 
     private fun loadSavedPdfs() {
-        prefs.all.forEach { (key, value) ->
-            if (value is String && File(key).exists()) pdfs[key] = value
+        val oldEntries = prefs.all.toMap()
+        oldEntries.forEach { (key, value) ->
+            if (value is String) {
+                val existing = File(key)
+                if (existing.exists()) {
+                    pdfs[key] = value
+                } else if (key.startsWith("content://")) {
+                    // Migrate PDFs saved by the previous app version from URI references
+                    // into the app's private storage.
+                    try {
+                        val folder = File(filesDir, "pdf_library").apply { mkdirs() }
+                        val safeName = value.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val target = File(folder, "${System.currentTimeMillis()}_$safeName")
+                        contentResolver.openInputStream(Uri.parse(key))?.use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        if (target.exists() && target.length() > 0) pdfs[target.absolutePath] = value
+                        else target.delete()
+                    } catch (_: Exception) { }
+                }
+            }
         }
         savePdfs()
     }
@@ -254,7 +273,13 @@ class MainActivity : Activity() {
                             PDFTextStripper().getText(document).lines().forEach { line ->
                                 val normalized = normalize(line)
                                 val matched = queryLines.any { q ->
-                                    normalized.contains(q) || q.contains(normalized).takeIf { normalized.length > 8 } == true
+                                    if (normalized.contains(q) || (normalized.length > 8 && q.contains(normalized))) {
+                                        true
+                                    } else {
+                                        val tokens = q.split(" ").filter { it.length > 1 }.toSet()
+                                        val lineTokens = normalized.split(" ").filter { it.length > 1 }.toSet()
+                                        tokens.size >= 3 && tokens.intersect(lineTokens).size.toFloat() / tokens.size >= 0.65f
+                                    }
                                 }
                                 if (matched && line.isNotBlank()) matches.add("$name\n${line.trim().take(260)}")
                             }
