@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         })
         searchInput = EditText(this).apply {
             hint = "Search a question, keyword or equation"
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(searchInput)
         root.addView(Button(this).apply {
