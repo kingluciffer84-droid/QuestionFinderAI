@@ -337,7 +337,7 @@ class MainActivity : ComponentActivity() {
                                             val pageNo = pageIndex + 1
                                             val stripper = PDFTextStripper().apply { startPage = pageNo; endPage = pageNo }
                                             var pageText = stripper.getText(document).trim()
-                                            if (pageText.length < 35 && pageIndex < renderer.pageCount) {
+                                            if ((pageText.length < 35 || pageText.count { it.isLetterOrDigit() }.toFloat() / pageText.length.coerceAtLeast(1) < 0.45f) && pageIndex < renderer.pageCount) {
                                                 val page = renderer.openPage(pageIndex)
                                                 try {
                                                     val scale = minOf(2.5f, 2200f / page.width.coerceAtLeast(1))
@@ -377,7 +377,9 @@ class MainActivity : ComponentActivity() {
             } finally { recognizer.close() }
 
             val results = ranked.sortedByDescending { it.first }
-                .distinctBy { Triple(it.second.pdfName, it.second.pageNumber, it.second.questionText) }
+                .groupBy { it.second.pdfName to it.second.pageNumber }
+                .values.mapNotNull { pageMatches -> pageMatches.maxByOrNull { it.first } }
+                .sortedByDescending { it.first }
                 .take(5).map { it.second }
 
             runOnUiThread {
