@@ -364,7 +364,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             }
-                                            runOnUiThread { status.text = "Searching $name · page $pageNo/\${document.numberOfPages}…" }
+                                            runOnUiThread { status.text = "Searching $name · page $pageNo/${document.numberOfPages}…" }
                                         }
                                     }
                                 }
@@ -384,7 +384,7 @@ class MainActivity : ComponentActivity() {
 
             runOnUiThread {
                 listArea.removeAllViews()
-                status.text = if (results.isEmpty()) "No matching question found" else "Matched questions · \${results.size}"
+                status.text = if (results.isEmpty()) "No matching question found" else "Matched questions · ${results.size}"
                 if (results.isEmpty()) {
                     listArea.addView(TextView(this).apply {
                         text = "No matching question found. Scan the complete question clearly and check that the correct PDF is saved."
@@ -400,7 +400,7 @@ class MainActivity : ComponentActivity() {
                         setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFF8FAFC.toInt())
                     })
                     card.addView(TextView(this).apply {
-                        text = "Question No.: \${match.questionNumber}    •    PDF Page No.: \${match.pageNumber}"
+                        text = "Question No.: ${match.questionNumber}    •    PDF Page No.: ${match.pageNumber}"
                         textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 9, 0, 0)
                     })
                     listArea.addView(card, LinearLayout.LayoutParams(
