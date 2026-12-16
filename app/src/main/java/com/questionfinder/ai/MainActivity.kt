@@ -354,7 +354,8 @@ class MainActivity : ComponentActivity() {
                                                 val embeddedText = pageText
                                                 val page = renderer.openPage(pageIndex)
                                                 try {
-                                                    val scale = minOf(2.5f, 2200f / page.width.coerceAtLeast(1))
+                                                    val largestSide = maxOf(page.width, page.height).coerceAtLeast(1)
+                                                    val scale = minOf(2.5f, 2200f / largestSide)
                                                     val bitmap = Bitmap.createBitmap(
                                                         (page.width * scale).toInt().coerceAtLeast(1),
                                                         (page.height * scale).toInt().coerceAtLeast(1),
@@ -483,8 +484,19 @@ class MainActivity : ComponentActivity() {
 
         val candidateTokens = candidateNorm.split(" ")
             .filter { it.length > 1 && it !in SEARCH_STOP_WORDS }.toSet()
-        val matched = queryTokens.count { token ->
-            token in candidateTokens || candidateTokens.any { nearToken(token, it) }
+        // Match each query token to at most one candidate token. This prevents
+        // one OCR-corrupted word from falsely satisfying several different terms.
+        val usedCandidateTokens = mutableSetOf<String>()
+        var matched = 0
+        queryTokens.forEach { token ->
+            val candidateToken = candidateTokens.firstOrNull { candidate ->
+                candidate !in usedCandidateTokens &&
+                    (candidate == token || nearToken(token, candidate))
+            }
+            if (candidateToken != null) {
+                usedCandidateTokens.add(candidateToken)
+                matched++
+            }
         }
         val recall = matched.toFloat() / queryTokens.size
         val precision = matched.toFloat() / candidateTokens.size.coerceAtLeast(1)
@@ -497,7 +509,7 @@ class MainActivity : ComponentActivity() {
         }
         // Prioritise finding every searched term; long question blocks should not be
         // rejected merely because they contain additional explanatory words.
-        return (0.70f * recall + 0.20f * precision + 0.10f * gramScore)
+        return (0.72f * recall + 0.23f * precision + 0.05f * gramScore)
             .coerceIn(0f, 1f)
     }
 
