@@ -320,11 +320,11 @@ class MainActivity : ComponentActivity() {
         val query = (queryOverride ?: searchInput.text.toString()).trim()
         if (query.isEmpty()) { toast("Scan a question or enter keywords first"); return }
         if (pdfs.isEmpty()) { toast("Add a PDF first"); return }
-        status.text = "Reading every page, including scanned pages…"
+        status.text = "Searching all saved PDFs…"
         executor.execute {
             val queryNorm = normalize(query)
-            val queryTokens = queryNorm.split(" ").filter { it.length > 1 }.toSet()
-            val matches = mutableListOf<QuestionMatch>()
+            val queryTokens = queryNorm.split(" ").filter { it.length > 1 && it !in SEARCH_STOP_WORDS }.toSet()
+            val ranked = mutableListOf<Pair<Float, QuestionMatch>>()
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
                 pdfs.toMap().forEach { (path, name) ->
@@ -333,13 +333,14 @@ class MainActivity : ComponentActivity() {
                             PDDocument.load(input).use { document ->
                                 ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                                     PdfRenderer(pfd).use { renderer ->
-                                        for (pageNo in 1..document.numberOfPages) {
+                                        for (pageIndex in 0 until document.numberOfPages) {
+                                            val pageNo = pageIndex + 1
                                             val stripper = PDFTextStripper().apply { startPage = pageNo; endPage = pageNo }
                                             var pageText = stripper.getText(document).trim()
-                                            if (pageText.length < 12 && pageNo <= renderer.pageCount) {
-                                                val page = renderer.openPage(pageNo - 1)
+                                            if (pageText.length < 35 && pageIndex < renderer.pageCount) {
+                                                val page = renderer.openPage(pageIndex)
                                                 try {
-                                                    val scale = minOf(2.0f, 1800f / page.width.coerceAtLeast(1))
+                                                    val scale = minOf(2.5f, 2200f / page.width.coerceAtLeast(1))
                                                     val bitmap = Bitmap.createBitmap(
                                                         (page.width * scale).toInt().coerceAtLeast(1),
                                                         (page.height * scale).toInt().coerceAtLeast(1),
@@ -351,56 +352,54 @@ class MainActivity : ComponentActivity() {
                                                     bitmap.recycle()
                                                 } finally { page.close() }
                                             }
-                                            if (pageText.isBlank()) continue
-                                            splitIntoQuestionBlocks(pageText).forEach { block ->
-                                                val blockNorm = normalize(block)
-                                                val blockTokens = blockNorm.split(" ").filter { it.length > 1 }.toSet()
-                                                val overlap = if (queryTokens.isEmpty()) 0f else
-                                                    queryTokens.intersect(blockTokens).size.toFloat() / queryTokens.size
-                                                val phraseMatch = blockNorm.contains(queryNorm) ||
-                                                    (queryNorm.length > 30 && queryNorm.contains(blockNorm.take(80)))
-                                                if (phraseMatch || (queryTokens.size >= 3 && overlap >= 0.45f)) {
-                                                    val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
-                                                    val clean = block.replace(Regex("\\s+"), " ").trim().take(900)
-                                                    if (clean.isNotBlank() && matches.none {
-                                                        it.pdfName == name && it.pageNumber == pageNo && it.questionText == clean
-                                                    }) matches.add(QuestionMatch(name, pageNo, qNo, clean))
+                                            if (pageText.isNotBlank()) {
+                                                splitIntoQuestionBlocks(pageText, queryTokens).forEach { block ->
+                                                    val score = matchScore(queryNorm, queryTokens, block)
+                                                    if (score >= 0.38f) {
+                                                        val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
+                                                        val clean = block.replace(Regex("\\s+"), " ").trim().take(900)
+                                                        if (clean.isNotBlank() && ranked.none {
+                                                            it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionText == clean
+                                                        }) ranked.add(score to QuestionMatch(name, pageNo, qNo, clean))
+                                                    }
                                                 }
                                             }
-                                            runOnUiThread { status.text = "Reading $name · page $pageNo/${document.numberOfPages}…" }
+                                            runOnUiThread { status.text = "Searching $name · page $pageNo/\${document.numberOfPages}…" }
                                         }
                                     }
                                 }
                             }
                         }
                     } catch (e: Exception) {
-                        matches.add(QuestionMatch(name, 0, "—", "Could not fully read this PDF: ${e.localizedMessage ?: "unknown error"}"))
+                        android.util.Log.e("QuestionFinder", "Could not search $name", e)
                     }
                 }
             } finally { recognizer.close() }
+
+            val results = ranked.sortedByDescending { it.first }
+                .distinctBy { Triple(it.second.pdfName, it.second.pageNumber, it.second.questionText) }
+                .take(5).map { it.second }
+
             runOnUiThread {
                 listArea.removeAllViews()
-                status.text = "Search results · ${matches.size}"
-                if (matches.isEmpty()) {
+                status.text = if (results.isEmpty()) "No matching question found" else "Matched questions · \${results.size}"
+                if (results.isEmpty()) {
                     listArea.addView(TextView(this).apply {
-                        text = "No confident match found. Try a clearer scan or include more of the question."
-                        setTextColor(0xFFCBD5E1.toInt()); setPadding(0, 14, 0, 14)
+                        text = "No matching question found. Scan the complete question clearly and check that the correct PDF is saved."
+                        textSize = 14f; setTextColor(0xFFCBD5E1.toInt()); setPadding(0, 14, 0, 14)
                     })
-                } else matches.forEach { match ->
+                } else results.forEach { match ->
                     val card = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(16, 14, 16, 14)
                         background = roundedBackground(0xFF18243B.toInt(), 18)
                     }
                     card.addView(TextView(this).apply {
-                        text = match.pdfName; textSize = 15f
+                        text = match.questionText; textSize = 15f
                         setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFF8FAFC.toInt())
                     })
                     card.addView(TextView(this).apply {
-                        text = "Question No.: ${match.questionNumber}    •    PDF Page: ${if (match.pageNumber > 0) match.pageNumber else "—"}"
-                        textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 7, 0, 8)
-                    })
-                    card.addView(TextView(this).apply {
-                        text = match.questionText; textSize = 14f; setTextColor(0xFFE2E8F0.toInt())
+                        text = "Question No.: \${match.questionNumber}    •    PDF Page No.: \${match.pageNumber}"
+                        textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 9, 0, 0)
                     })
                     listArea.addView(card, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -415,29 +414,63 @@ class MainActivity : ComponentActivity() {
             setColor(color); cornerRadius = radiusDp * resources.displayMetrics.density
         }
 
-    private fun splitIntoQuestionBlocks(pageText: String): List<String> {
+    private fun splitIntoQuestionBlocks(pageText: String, queryTokens: Set<String>): List<String> {
         val lines = pageText.lines().map { it.trim() }.filter { it.isNotBlank() }
         if (lines.isEmpty()) return emptyList()
         val blocks = mutableListOf<String>()
         val current = StringBuilder()
-        var foundQuestionHeadings = false
+        var foundNumberedQuestion = false
         for (line in lines) {
             val isHeading = QUESTION_START.containsMatchIn(line)
             if (isHeading) {
-                foundQuestionHeadings = true
-                if (current.isNotEmpty()) blocks.add(current.toString())
+                foundNumberedQuestion = true
+                if (current.isNotEmpty()) blocks.add(current.toString().trim())
                 current.setLength(0)
             }
             if (current.isNotEmpty()) current.append(' ')
             current.append(line)
         }
-        if (current.isNotEmpty()) blocks.add(current.toString())
-        if (foundQuestionHeadings) return blocks
+        if (current.isNotEmpty()) blocks.add(current.toString().trim())
+        if (foundNumberedQuestion) return blocks.filter { it.length > 8 }
 
-        return pageText.split(Regex("\\n\\s*\\n"))
+        val windows = mutableListOf<String>()
+        val maxLines = 8
+        for (i in lines.indices) {
+            val candidate = lines.subList(i, minOf(lines.size, i + maxLines)).joinToString(" ").trim()
+            if (candidate.length > 12) windows.add(candidate)
+        }
+        val paragraphs = pageText.split(Regex("\n\\s*\n"))
             .map { it.replace(Regex("\\s+"), " ").trim() }
-            .filter { it.length > 12 }
-            .ifEmpty { listOf(lines.joinToString(" ")) }
+            .filter { it.length in 13..900 }
+        return (paragraphs + windows).distinct()
+            .sortedByDescending { matchScore(normalize(it), queryTokens, it) }.take(30)
+    }
+
+    private fun matchScore(queryNorm: String, queryTokens: Set<String>, candidate: String): Float {
+        val candidateNorm = normalize(candidate)
+        if (queryNorm.isNotBlank() && candidateNorm.contains(queryNorm)) return 1f
+        if (queryTokens.isEmpty()) return 0f
+        val candidateTokens = candidateNorm.split(" ").filter { it.length > 1 }.toSet()
+        val matched = queryTokens.count { token ->
+            token in candidateTokens || candidateTokens.any { nearToken(token, it) }
+        }
+        return matched.toFloat() / queryTokens.size.toFloat()
+    }
+
+    private fun nearToken(a: String, b: String): Boolean {
+        if (a.length < 5 || b.length < 5 || kotlin.math.abs(a.length - b.length) > 1) return false
+        var differences = 0
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] == b[j]) { i++; j++ } else {
+                differences++
+                if (differences > 1) return false
+                if (a.length > b.length) i++ else if (b.length > a.length) j++ else { i++; j++ }
+            }
+        }
+        if (i < a.length || j < b.length) differences++
+        return differences <= 1
     }
 
     private fun normalize(value: String): String =
@@ -453,6 +486,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val PICK_PDF = 41
-        private val QUESTION_START = Regex("^\\s*(?:Q(?:uestion)?\\s*)?(\\d{1,3})\\s*[.)\\]:-]", RegexOption.IGNORE_CASE)
+        private val QUESTION_START = Regex("^\\s*(?:Q(?:uestion)?\\s*)?\\(?((?:\\d{1,3}))\\)?\\s*[.)\\]:-]", RegexOption.IGNORE_CASE)
+        private val SEARCH_STOP_WORDS = setOf("the", "and", "for", "with", "from", "what", "which", "find", "this", "that", "are", "was", "were", "into", "then", "than", "show", "scan")
     }
 }
