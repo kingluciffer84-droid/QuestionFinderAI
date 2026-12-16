@@ -370,7 +370,13 @@ class MainActivity : ComponentActivity() {
                                                         val ocrText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
                                                         val embeddedChars = embeddedText.count { it.isLetterOrDigit() }
                                                         val ocrChars = ocrText.count { it.isLetterOrDigit() }
-                                                        if (embeddedChars < 35 || ocrChars > embeddedChars * 1.25) {
+                                                        // Prefer OCR when the PDF has no usable text layer, or when OCR
+                                                        // clearly recovers substantially more readable content.
+                                                        val embeddedWords = embeddedText.split(Regex("\\s+")).count { it.length > 1 }
+                                                        val ocrWords = ocrText.split(Regex("\\s+")).count { it.length > 1 }
+                                                        if (embeddedChars < 35 ||
+                                                            (ocrChars > embeddedChars * 1.15 && ocrWords > embeddedWords)
+                                                        ) {
                                                             pageText = ocrText
                                                         }
                                                     } finally { bitmap.recycle() }
@@ -379,7 +385,12 @@ class MainActivity : ComponentActivity() {
                                             if (pageText.isNotBlank()) {
                                                 splitIntoQuestionBlocks(pageText, queryTokens).forEach { block ->
                                                     val score = matchScore(queryNorm, queryTokens, block)
-                                                    val minimumScore = if (queryTokens.size <= 3) 0.48f else 0.40f
+                                                    // Short queries are especially prone to accidental matches.
+                                                    val minimumScore = when {
+                                                        queryTokens.size <= 2 -> 0.68f
+                                                        queryTokens.size <= 4 -> 0.56f
+                                                        else -> 0.48f
+                                                    }
                                                     if (score >= minimumScore) {
                                                         val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
@@ -421,19 +432,17 @@ class MainActivity : ComponentActivity() {
                         background = roundedBackground(0xFF18243B.toInt(), 18)
                     }
                     card.addView(TextView(this).apply {
+                        text = match.pdfName
+                        textSize = 13f; setTextColor(0xFFB8C5DA.toInt())
+                    })
+                    card.addView(TextView(this).apply {
                         text = "Question No.: ${match.questionNumber}"
-                        textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(0xFFF8FAFC.toInt())
+                        textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(0xFFF8FAFC.toInt()); setPadding(0, 5, 0, 0)
                     })
                     card.addView(TextView(this).apply {
                         text = "PDF Page No.: ${match.pageNumber}"
                         textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 5, 0, 0)
-                    })
-                    card.addView(TextView(this).apply {
-                        text = match.questionText
-                        textSize = 14f
-                        setTextColor(0xFFE2E8F0.toInt())
-                        setPadding(0, 10, 0, 0)
                     })
                     listArea.addView(card, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
