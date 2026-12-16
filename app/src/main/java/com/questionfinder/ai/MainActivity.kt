@@ -336,7 +336,10 @@ class MainActivity : ComponentActivity() {
         executor.execute {
             val queryNorm = normalize(query)
             val queryTokens = queryNorm.split(" ").filter { it.length > 1 && it !in SEARCH_STOP_WORDS }.toSet()
-        if (queryTokens.isEmpty()) { toast("Enter a longer question or more specific keywords"); return }
+            if (queryTokens.isEmpty()) {
+                runOnUiThread { toast("Enter a longer question or more specific keywords") }
+                return@execute
+            }
             val ranked = mutableListOf<Pair<Float, QuestionMatch>>()
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
