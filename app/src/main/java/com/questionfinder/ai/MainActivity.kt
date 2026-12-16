@@ -455,12 +455,30 @@ class MainActivity : ComponentActivity() {
     private fun matchScore(queryNorm: String, queryTokens: Set<String>, candidate: String): Float {
         val candidateNorm = normalize(candidate)
         if (queryNorm.isNotBlank() && candidateNorm.contains(queryNorm)) return 1f
-        if (queryTokens.isEmpty()) return 0f
+        if (queryTokens.isEmpty() || candidateNorm.isBlank()) return 0f
+
         val candidateTokens = candidateNorm.split(" ").filter { it.length > 1 }.toSet()
         val matched = queryTokens.count { token ->
             token in candidateTokens || candidateTokens.any { nearToken(token, it) }
         }
-        return matched.toFloat() / queryTokens.size.toFloat()
+        val recall = matched.toFloat() / queryTokens.size
+        val precision = matched.toFloat() / candidateTokens.size.coerceAtLeast(1)
+        val tokenF1 = if (recall + precision == 0f) 0f
+            else 2f * recall * precision / (recall + precision)
+
+        val queryGrams = characterGrams(queryNorm)
+        val candidateGrams = characterGrams(candidateNorm)
+        val gramScore = if (queryGrams.isEmpty() || candidateGrams.isEmpty()) 0f else {
+            val common = queryGrams.intersect(candidateGrams).size.toFloat()
+            2f * common / (queryGrams.size + candidateGrams.size).toFloat()
+        }
+        return (0.7f * tokenF1 + 0.3f * gramScore).coerceIn(0f, 1f)
+    }
+
+    private fun characterGrams(value: String): Set<String> {
+        val compact = value.replace(" ", "")
+        if (compact.length < 3) return if (compact.isEmpty()) emptySet() else setOf(compact)
+        return (0..compact.length - 3).map { compact.substring(it, it + 3) }.toSet()
     }
 
     private fun nearToken(a: String, b: String): Boolean {
