@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val documentScannerOptions by lazy {
         GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
-            .setPageLimit(1)
+            .setPageLimit(20)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
@@ -54,8 +54,8 @@ class MainActivity : ComponentActivity() {
     ) { activityResult ->
         if (activityResult.resultCode == RESULT_OK) {
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
-            val imageUri = scanResult?.pages?.firstOrNull()?.imageUri
-            if (imageUri != null) scanImageUri(imageUri)
+            val imageUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+            if (imageUris.isNotEmpty()) scanImageUris(imageUris)
             else toast("No scanned page received")
         } else {
             status.text = "Your PDF library"
@@ -141,18 +141,30 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private fun scanImageUri(uri: Uri) {
-        status.text = "Recognising printed text…"
-        try {
-            val image = InputImage.fromFilePath(this, uri)
+    private fun scanImageUris(uris: List<Uri>) {
+        status.text = "Recognising scanned pages…"
+        executor.execute {
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            recognizer.process(image)
-                .addOnSuccessListener { result -> handleScannedText(result.text) }
-                .addOnFailureListener { toast("Could not read this scan. Try a sharper image.") }
-                .addOnCompleteListener { recognizer.close() }
-        } catch (e: Exception) {
-            status.text = "Your PDF library"
-            toast("Unable to open scanned image")
+            val recognisedPages = mutableListOf<String>()
+            try {
+                uris.forEachIndexed { index, uri ->
+                    try {
+                        val image = InputImage.fromFilePath(this, uri)
+                        val text = Tasks.await(recognizer.process(image)).text
+                        if (text.isNotBlank()) recognisedPages.add(text)
+                        runOnUiThread { status.text = "Reading scan " + (index + 1) + "/" + uris.size + "…" }
+                    } catch (e: Exception) {
+                        android.util.Log.w("QuestionFinder", "Could not OCR scanned page " + (index + 1), e)
+                    }
+                }
+            } finally { recognizer.close() }
+            val combined = recognisedPages.joinToString("\n\n")
+            runOnUiThread {
+                if (combined.isBlank()) {
+                    status.text = "Your PDF library"
+                    toast("No readable text found. Try a clearer, straight scan.")
+                } else handleScannedText(combined)
+            }
         }
     }
 
@@ -324,6 +336,7 @@ class MainActivity : ComponentActivity() {
         executor.execute {
             val queryNorm = normalize(query)
             val queryTokens = queryNorm.split(" ").filter { it.length > 1 && it !in SEARCH_STOP_WORDS }.toSet()
+        if (queryTokens.isEmpty()) { toast("Enter a longer question or more specific keywords"); return }
             val ranked = mutableListOf<Pair<Float, QuestionMatch>>()
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
@@ -351,7 +364,9 @@ class MainActivity : ComponentActivity() {
                                                         bitmap.eraseColor(android.graphics.Color.WHITE)
                                                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                                         val ocrText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
-                                                        if (ocrText.count { it.isLetterOrDigit() } > embeddedText.count { it.isLetterOrDigit() }) {
+                                                        val embeddedChars = embeddedText.count { it.isLetterOrDigit() }
+                                                        val ocrChars = ocrText.count { it.isLetterOrDigit() }
+                                                        if (embeddedChars < 35 || ocrChars > embeddedChars * 1.25) {
                                                             pageText = ocrText
                                                         }
                                                     } finally { bitmap.recycle() }
@@ -360,9 +375,10 @@ class MainActivity : ComponentActivity() {
                                             if (pageText.isNotBlank()) {
                                                 splitIntoQuestionBlocks(pageText, queryTokens).forEach { block ->
                                                     val score = matchScore(queryNorm, queryTokens, block)
-                                                    if (score >= 0.38f) {
+                                                    val minimumScore = if (queryTokens.size <= 3) 0.48f else 0.40f
+                                                    if (score >= minimumScore) {
                                                         val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
-                                                        val clean = block.replace(Regex("\\s+"), " ").trim().take(900)
+                                                        val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
                                                         if (clean.isNotBlank() && ranked.none {
                                                             it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionText == clean
                                                         }) ranked.add(score to QuestionMatch(name, pageNo, qNo, clean))
@@ -383,12 +399,7 @@ class MainActivity : ComponentActivity() {
 
             val results = ranked.sortedByDescending { it.first }
                 .distinctBy { (_, match) ->
-                    val identity = if (match.questionNumber != "Not detected") {
-                        "number:${match.questionNumber}"
-                    } else {
-                        "text:${normalize(match.questionText).take(180)}"
-                    }
-                    Triple(match.pdfName, match.pageNumber, identity)
+                    Triple(match.pdfName, match.pageNumber, normalize(match.questionText).take(220))
                 }
                 .take(10).map { it.second }
 
@@ -453,7 +464,7 @@ class MainActivity : ComponentActivity() {
         if (foundNumberedQuestion) return blocks.filter { it.length > 8 }
 
         val windows = mutableListOf<String>()
-        val maxLines = 8
+        val maxLines = 6
         for (i in lines.indices) {
             val candidate = lines.subList(i, minOf(lines.size, i + maxLines)).joinToString(" ").trim()
             if (candidate.length > 12) windows.add(candidate)
@@ -486,7 +497,7 @@ class MainActivity : ComponentActivity() {
         }
         // Prioritise finding every searched term; long question blocks should not be
         // rejected merely because they contain additional explanatory words.
-        return (0.65f * recall + 0.20f * precision + 0.15f * gramScore)
+        return (0.70f * recall + 0.20f * precision + 0.10f * gramScore)
             .coerceIn(0f, 1f)
     }
 
