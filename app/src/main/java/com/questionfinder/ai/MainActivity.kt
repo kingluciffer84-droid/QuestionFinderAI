@@ -382,8 +382,15 @@ class MainActivity : ComponentActivity() {
             } finally { recognizer.close() }
 
             val results = ranked.sortedByDescending { it.first }
-                .distinctBy { Triple(it.second.pdfName, it.second.pageNumber, it.second.questionNumber) }
-                .take(20).map { it.second }
+                .distinctBy { (_, match) ->
+                    val identity = if (match.questionNumber != "Not detected") {
+                        "number:${match.questionNumber}"
+                    } else {
+                        "text:${normalize(match.questionText).take(180)}"
+                    }
+                    Triple(match.pdfName, match.pageNumber, identity)
+                }
+                .take(10).map { it.second }
 
             runOnUiThread {
                 listArea.removeAllViews()
@@ -406,6 +413,12 @@ class MainActivity : ComponentActivity() {
                     card.addView(TextView(this).apply {
                         text = "PDF Page No.: ${match.pageNumber}"
                         textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 5, 0, 0)
+                    })
+                    card.addView(TextView(this).apply {
+                        text = match.questionText
+                        textSize = 14f
+                        setTextColor(0xFFE2E8F0.toInt())
+                        setPadding(0, 10, 0, 0)
                     })
                     listArea.addView(card, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -457,14 +470,13 @@ class MainActivity : ComponentActivity() {
         if (queryNorm.isNotBlank() && candidateNorm.contains(queryNorm)) return 1f
         if (queryTokens.isEmpty() || candidateNorm.isBlank()) return 0f
 
-        val candidateTokens = candidateNorm.split(" ").filter { it.length > 1 }.toSet()
+        val candidateTokens = candidateNorm.split(" ")
+            .filter { it.length > 1 && it !in SEARCH_STOP_WORDS }.toSet()
         val matched = queryTokens.count { token ->
             token in candidateTokens || candidateTokens.any { nearToken(token, it) }
         }
         val recall = matched.toFloat() / queryTokens.size
         val precision = matched.toFloat() / candidateTokens.size.coerceAtLeast(1)
-        val tokenF1 = if (recall + precision == 0f) 0f
-            else 2f * recall * precision / (recall + precision)
 
         val queryGrams = characterGrams(queryNorm)
         val candidateGrams = characterGrams(candidateNorm)
@@ -472,7 +484,10 @@ class MainActivity : ComponentActivity() {
             val common = queryGrams.intersect(candidateGrams).size.toFloat()
             2f * common / (queryGrams.size + candidateGrams.size).toFloat()
         }
-        return (0.7f * tokenF1 + 0.3f * gramScore).coerceIn(0f, 1f)
+        // Prioritise finding every searched term; long question blocks should not be
+        // rejected merely because they contain additional explanatory words.
+        return (0.65f * recall + 0.20f * precision + 0.15f * gramScore)
+            .coerceIn(0f, 1f)
     }
 
     private fun characterGrams(value: String): Set<String> {
