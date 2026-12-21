@@ -369,11 +369,9 @@ class MainActivity : ComponentActivity() {
                                                         bitmap.eraseColor(android.graphics.Color.WHITE)
                                                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                                         val ocrText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
-                                                        val embeddedChars = embeddedText.count { it.isLetterOrDigit() }
-                                                        val ocrChars = ocrText.count { it.isLetterOrDigit() }
-                                                        if (embeddedChars < 35 || ocrChars > embeddedChars * 1.25) {
-                                                            pageText = ocrText
-                                                        }
+                                                        val embeddedScore = matchScore(queryNorm, queryTokens, embeddedText)
+                                                        val ocrScore = matchScore(queryNorm, queryTokens, ocrText)
+                                                        if (ocrScore > embeddedScore) pageText = ocrText
                                                     } finally { bitmap.recycle() }
                                                 } finally { page.close() }
                                             }
@@ -479,15 +477,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun printedPageLabel(pageText: String, pdfPageIndex: Int): String {
-        val patterns = listOf(
-            Regex("(?im)^\\s*(?:page|p\\.)\\s*[:#-]?\\s*(\\d{1,4})\\s*$"),
-            Regex("(?im)^\\s*(\\d{1,4})\\s*$")
-        )
+        val pattern = Regex("(?im)^\\s*(?:page|p\\.)\\s*[:#-]?\\s*(\\d{1,4})\\s*$")
         val lines = pageText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val edgeLines = (lines.take(3) + lines.takeLast(3)).distinct()
-        val labelled = patterns.first().let { pattern -> edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) } }
-        val isolated = patterns[1].let { pattern -> edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) } }
-        val printed = labelled ?: isolated
+        val printed = edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) }
         return if (printed != null) "Printed page: $printed" else "PDF page: $pdfPageIndex (printed number not detected)"
     }
 
@@ -588,7 +581,7 @@ class MainActivity : ComponentActivity() {
 
     private fun normalize(value: String): String {
         val mathAware = value.lowercase()
-            .replace("×", " times ").replace("÷", " dividedby ")
+            .replace("+", " plus ").replace("×", " times ").replace("÷", " dividedby ").replace("/", " dividedby ")
             .replace("−", " minus ").replace("–", " minus ").replace("—", " minus ")
             .replace("±", " plusminus ").replace("√", " square_root ")
             .replace("≤", " lessequal ").replace("≥", " greaterequal ")
