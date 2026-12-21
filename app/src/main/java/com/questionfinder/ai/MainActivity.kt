@@ -324,6 +324,7 @@ class MainActivity : ComponentActivity() {
     private data class QuestionMatch(
         val pdfName: String,
         val pageNumber: Int,
+        val printedPageLabel: String,
         val questionNumber: String,
         val questionText: String
     )
@@ -376,6 +377,7 @@ class MainActivity : ComponentActivity() {
                                                     } finally { bitmap.recycle() }
                                                 } finally { page.close() }
                                             }
+                                            val ocrTextForPage = pageText
                                             if (pageText.isNotBlank()) {
                                                 splitIntoQuestionBlocks(pageText, queryTokens).forEach { block ->
                                                     val score = matchScore(queryNorm, queryTokens, block)
@@ -384,8 +386,8 @@ class MainActivity : ComponentActivity() {
                                                         val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
                                                         if (clean.isNotBlank() && ranked.none {
-                                                            it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionText == clean
-                                                        }) ranked.add(score to QuestionMatch(name, pageNo, qNo, clean))
+                                                            it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionNumber == qNo && normalize(it.second.questionText) == normalize(clean)
+                                                        }) ranked.add(score to QuestionMatch(name, pageNo, printedPageLabel(ocrTextForPage, pageNo), qNo, clean))
                                                     }
                                                 }
                                             }
@@ -408,7 +410,7 @@ class MainActivity : ComponentActivity() {
                     { it.second.questionNumber }
                 ))
                 .distinctBy { (_, match) ->
-                    Triple(match.pdfName, match.pageNumber, match.questionNumber)
+                    Triple(match.pdfName, match.pageNumber, match.questionNumber + "|" + normalize(match.questionText))
                 }
                 .map { it.second }
 
@@ -462,7 +464,7 @@ class MainActivity : ComponentActivity() {
                                         setTextColor(0xFFF8FAFC.toInt())
                                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                                     card.addView(TextView(this).apply {
-                                        text = "Page No.: ${match.pageNumber}"
+                                        text = "${match.printedPageLabel}"
                                         textSize = 13f
                                         setTextColor(0xFF8FBCFF.toInt())
                                     })
@@ -474,6 +476,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun printedPageLabel(pageText: String, pdfPageIndex: Int): String {
+        val patterns = listOf(
+            Regex("(?im)^\\s*(?:page|p\\.)\\s*[:#-]?\\s*(\\d{1,4})\\s*$"),
+            Regex("(?im)^\\s*(\\d{1,4})\\s*$")
+        )
+        val lines = pageText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val edgeLines = (lines.take(3) + lines.takeLast(3)).distinct()
+        val labelled = patterns.first().let { pattern -> edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) } }
+        val isolated = patterns[1].let { pattern -> edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) } }
+        val printed = labelled ?: isolated
+        return if (printed != null) "Printed page: $printed" else "PDF page: $pdfPageIndex (printed number not detected)"
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable =
@@ -571,8 +586,18 @@ class MainActivity : ComponentActivity() {
         return differences <= 1
     }
 
-    private fun normalize(value: String): String =
-        value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun normalize(value: String): String {
+        val mathAware = value.lowercase()
+            .replace("×", " times ").replace("÷", " dividedby ")
+            .replace("−", " minus ").replace("–", " minus ").replace("—", " minus ")
+            .replace("±", " plusminus ").replace("√", " square_root ")
+            .replace("≤", " lessequal ").replace("≥", " greaterequal ")
+            .replace("≠", " notequal ").replace("≈", " approximately ")
+            .replace("∞", " infinity ").replace("π", " pi ").replace("∫", " integral ")
+            .replace("∑", " summation ").replace("∂", " partial ").replace("∇", " nabla ")
+            .replace("^", " power ").replace("%", " percent ")
+        return mathAware.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    }
 
     private fun toast(message: String) =
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
