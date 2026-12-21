@@ -401,43 +401,76 @@ class MainActivity : ComponentActivity() {
                 }
             } finally { recognizer.close() }
 
-            val results = ranked.sortedByDescending { it.first }
+            val results = ranked
+                .sortedWith(compareBy<Pair<Float, QuestionMatch>>(
+                    { it.second.pdfName.lowercase() },
+                    { it.second.pageNumber },
+                    { it.second.questionNumber }
+                ))
                 .distinctBy { (_, match) ->
-                    Triple(match.pdfName, match.pageNumber, normalize(match.questionText).take(220))
+                    Triple(match.pdfName, match.pageNumber, match.questionNumber)
                 }
-                .take(10).map { it.second }
+                .map { it.second }
 
             runOnUiThread {
                 listArea.removeAllViews()
-                status.text = if (results.isEmpty()) "No matching question found" else "Matched questions · ${results.size}"
+                status.text = if (results.isEmpty()) "No matching question found"
+                    else "Matched locations · ${results.size} across ${results.map { it.pdfName }.distinct().size} PDF(s)"
                 if (results.isEmpty()) {
                     listArea.addView(TextView(this).apply {
                         text = "No matching question found. Scan the complete question clearly and check that the correct PDF is saved."
-                        textSize = 14f; setTextColor(0xFFCBD5E1.toInt()); setPadding(0, 14, 0, 14)
-                    })
-                } else results.forEach { match ->
-                    val card = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL; setPadding(16, 14, 16, 14)
-                        background = roundedBackground(0xFF18243B.toInt(), 18)
-                    }
-                    card.addView(TextView(this).apply {
-                        text = "Question No.: ${match.questionNumber}"
-                        textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(0xFFF8FAFC.toInt())
-                    })
-                    card.addView(TextView(this).apply {
-                        text = "PDF Page No.: ${match.pageNumber}"
-                        textSize = 13f; setTextColor(0xFF8FBCFF.toInt()); setPadding(0, 5, 0, 0)
-                    })
-                    card.addView(TextView(this).apply {
-                        text = match.questionText
                         textSize = 14f
-                        setTextColor(0xFFE2E8F0.toInt())
-                        setPadding(0, 10, 0, 0)
+                        setTextColor(0xFFCBD5E1.toInt())
+                        setPadding(0, 14, 0, 14)
                     })
-                    listArea.addView(card, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = 10 })
+                } else {
+                    results.groupBy { it.pdfName }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                        .forEach { (pdfName, matches) ->
+                            val heading = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(14, 12, 14, 12)
+                                background = roundedBackground(0xFF25365A.toInt(), 14)
+                            }
+                            heading.addView(TextView(this).apply {
+                                text = pdfName
+                                textSize = 15f
+                                setTypeface(null, android.graphics.Typeface.BOLD)
+                                setTextColor(0xFFFFFFFF.toInt())
+                            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                            heading.addView(TextView(this).apply {
+                                text = "${matches.size} match(es)"
+                                textSize = 12f
+                                setTextColor(0xFFBFD7FF.toInt())
+                            })
+                            listArea.addView(heading, LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = 6; topMargin = 10 })
+
+                            matches.sortedWith(compareBy({ it.pageNumber }, { it.questionNumber }))
+                                .forEach { match ->
+                                    val card = LinearLayout(this).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(14, 12, 14, 12)
+                                        background = roundedBackground(0xFF18243B.toInt(), 12)
+                                    }
+                                    card.addView(TextView(this).apply {
+                                        text = "Question No.: ${match.questionNumber}"
+                                        textSize = 14f
+                                        setTypeface(null, android.graphics.Typeface.BOLD)
+                                        setTextColor(0xFFF8FAFC.toInt())
+                                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                                    card.addView(TextView(this).apply {
+                                        text = "Page No.: ${match.pageNumber}"
+                                        textSize = 13f
+                                        setTextColor(0xFF8FBCFF.toInt())
+                                    })
+                                    listArea.addView(card, LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = 6 })
+                                }
+                        }
                 }
             }
         }
