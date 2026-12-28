@@ -50,6 +50,28 @@ class MainActivity : ComponentActivity() {
             .build()
     }
 
+    private val questionScannerOptions by lazy {
+        GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(1)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+    }
+
+    private val questionScannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            val imageUri = scan?.pages?.firstOrNull()?.imageUri
+            if (imageUri != null) openQuestionSelection(imageUri)
+            else toast("No question image received. Please scan again.")
+        } else {
+            status.text = "Your PDF library"
+        }
+    }
+
     private val scannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { activityResult ->
@@ -144,7 +166,7 @@ class MainActivity : ComponentActivity() {
             text = "▣  Scan Question"
             backgroundTintList = ColorStateList.valueOf(0xFF25365A.toInt())
             setTextColor(0xFFFFFFFF.toInt())
-            setOnClickListener { startActivityForResult(Intent(this@MainActivity, LiveScannerActivity::class.java), LIVE_SCAN_REQUEST) }
+            setOnClickListener { startQuestionLensScanner() }
         })
         searchInput = EditText(this).apply {
             hint = "Scan a question or type keywords"
@@ -177,6 +199,44 @@ class MainActivity : ComponentActivity() {
         root.addView(ScrollView(this).apply { addView(listArea) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+    }
+
+    /**
+     * Opens Google's full document-scanner UI for a single question image.
+     * The scanner provides live capture, auto-cropping, retake, and gallery import.
+     */
+    private fun startQuestionLensScanner() {
+        status.text = "Opening Google Lens-style question scanner…"
+        val scanner = GmsDocumentScanning.getClient(questionScannerOptions)
+        scanner.getStartScanIntent(this)
+            .addOnSuccessListener { sender ->
+                questionScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            }
+            .addOnFailureListener { error ->
+                status.text = "Your PDF library"
+                toast("Question scanner unavailable: ${error.localizedMessage ?: "Please try again"}")
+            }
+    }
+
+    private fun openQuestionSelection(uri: Uri) {
+        try {
+            val imageFile = File(cacheDir, "question_selection_${System.currentTimeMillis()}.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                imageFile.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (!imageFile.exists() || imageFile.length() == 0L) {
+                imageFile.delete()
+                toast("Could not load scanned question image.")
+                return
+            }
+            startActivityForResult(
+                Intent(this, CropQuestionActivity::class.java)
+                    .putExtra(CropQuestionActivity.EXTRA_IMAGE_PATH, imageFile.absolutePath),
+                LIVE_SCAN_REQUEST
+            )
+        } catch (error: Exception) {
+            toast("Could not open question selection: ${error.localizedMessage ?: "Please try again"}")
+        }
     }
 
     private fun startGoogleDocumentScanner() {
