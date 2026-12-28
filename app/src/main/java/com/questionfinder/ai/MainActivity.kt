@@ -302,7 +302,7 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == LIVE_SCAN_REQUEST && resultCode == RESULT_OK && data != null) {
-            val scannedText = data.getStringExtra(LiveScannerActivity.EXTRA_SCANNED_TEXT).orEmpty()
+            val scannedText = data.getStringExtra(CropQuestionActivity.EXTRA_RECOGNISED_TEXT).orEmpty()
             if (scannedText.isNotBlank()) handleScannedText(scannedText) else toast("No readable text found. Try again.")
             return
         }
