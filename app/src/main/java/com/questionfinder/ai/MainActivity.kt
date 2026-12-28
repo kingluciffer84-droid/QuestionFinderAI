@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity() {
                                         background = roundedBackground(0xFF18243B.toInt(), 12)
                                     }
                                     card.addView(TextView(this).apply {
-                                        text = "Question No.: ${match.questionNumber}"
+                                        text = "Question No.: ${match.questionNumber}\nPDF Page No.: ${match.pageNumber}"
                                         textSize = 14f
                                         setTypeface(null, android.graphics.Typeface.BOLD)
                                         setTextColor(0xFFF8FAFC.toInt())
