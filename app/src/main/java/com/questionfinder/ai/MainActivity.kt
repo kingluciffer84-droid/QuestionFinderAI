@@ -504,7 +504,19 @@ class MainActivity : ComponentActivity() {
                                                     try {
                                                         bitmap.eraseColor(android.graphics.Color.WHITE)
                                                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                                        val ocrText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
+                                                        val ocrResult = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
+                                                        val ocrLines = ocrResult.textBlocks.flatMap { it.lines }.map { line ->
+                                                            val bounds = line.boundingBox
+                                                            Triple(bounds?.left ?: 0, bounds?.top ?: 0, line.text)
+                                                        }
+                                                        val leftColumn = ocrLines.filter { it.first < bitmap.width * 0.45f }
+                                                        val rightColumn = ocrLines.filter { it.first >= bitmap.width * 0.45f }
+                                                        val orderedLines = if (leftColumn.size >= 3 && rightColumn.size >= 3) {
+                                                            leftColumn.sortedBy { it.second } + rightColumn.sortedBy { it.second }
+                                                        } else {
+                                                            ocrLines.sortedBy { it.second }
+                                                        }
+                                                        val ocrText = orderedLines.joinToString("\\n") { it.third }
                                                         val embeddedScore = matchScore(queryNorm, queryTokens, embeddedText)
                                                         val ocrScore = matchScore(queryNorm, queryTokens, ocrText)
                                                         if (ocrScore > embeddedScore) pageText = ocrText
