@@ -35,6 +35,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("pdf_library", MODE_PRIVATE) }
     private val pdfs = linkedMapOf<String, String>()
+    private val selectedPdfPaths = mutableSetOf<String>()
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var listArea: LinearLayout
     private lateinit var searchInput: EditText
@@ -154,6 +155,10 @@ class MainActivity : ComponentActivity() {
             background = roundedBackground(0xFFFFFFFF.toInt(), 18)
         }
         root.addView(searchInput)
+        root.addView(Button(this).apply {
+            text = "Choose PDFs to search"
+            setOnClickListener { choosePdfsToSearch() }
+        })
         root.addView(Button(this).apply {
             text = "Search saved PDFs  →"
             backgroundTintList = ColorStateList.valueOf(0xFF16A6A0.toInt())
@@ -338,6 +343,7 @@ class MainActivity : ComponentActivity() {
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Delete") { _, _ ->
                             pdfs.remove(path)
+                            selectedPdfPaths.remove(path)
                             File(path).delete()
                             savePdfs()
                             renderPdfs()
@@ -380,6 +386,25 @@ class MainActivity : ComponentActivity() {
         val questionText: String
     )
 
+    private fun choosePdfsToSearch() {
+        if (pdfs.isEmpty()) { toast("Add a PDF first"); return }
+        val entries = pdfs.toList()
+        val names = entries.map { it.second }.toTypedArray()
+        val checked = BooleanArray(entries.size) { entries[it].first in selectedPdfPaths }
+        AlertDialog.Builder(this)
+            .setTitle("Choose PDFs to search")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                val path = entries[which].first
+                if (isChecked) selectedPdfPaths.add(path) else selectedPdfPaths.remove(path)
+            }
+            .setPositiveButton("Apply") { _, _ ->
+                status.text = if (selectedPdfPaths.isEmpty()) "Searching all saved PDFs" else "Searching ${selectedPdfPaths.size} selected PDF(s)"
+            }
+            .setNeutralButton("All PDFs") { _, _ -> selectedPdfPaths.clear(); status.text = "Searching all saved PDFs" }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun searchPdfs(queryOverride: String? = null) {
         val query = (queryOverride ?: searchInput.text.toString()).trim()
         if (query.isEmpty()) { toast("Scan a question or enter keywords first"); return }
@@ -395,7 +420,7 @@ class MainActivity : ComponentActivity() {
             val ranked = mutableListOf<Pair<Float, QuestionMatch>>()
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
-                pdfs.toMap().forEach { (path, name) ->
+                pdfs.toMap().filterKeys { selectedPdfPaths.isEmpty() || it in selectedPdfPaths }.forEach { (path, name) ->
                     try {
                         File(path).inputStream().use { input ->
                             PDDocument.load(input).use { document ->
