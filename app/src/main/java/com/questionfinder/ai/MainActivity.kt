@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
             text = "▣  Scan Question"
             backgroundTintList = ColorStateList.valueOf(0xFF25365A.toInt())
             setTextColor(0xFFFFFFFF.toInt())
-            setOnClickListener { startGoogleDocumentScanner() }
+            setOnClickListener { startActivityForResult(Intent(this, LiveScannerActivity::class.java), LIVE_SCAN_REQUEST) }
         })
         searchInput = EditText(this).apply {
             hint = "Scan a question or type keywords"
@@ -190,6 +190,11 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Legacy activity result used for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LIVE_SCAN_REQUEST && resultCode == RESULT_OK && data != null) {
+            val scannedText = data.getStringExtra(LiveScannerActivity.EXTRA_SCANNED_TEXT).orEmpty()
+            if (scannedText.isNotBlank()) handleScannedText(scannedText) else toast("No readable text found. Try again.")
+            return
+        }
         if (requestCode != PICK_PDF || resultCode != RESULT_OK || data == null) return
         val chosen = mutableListOf<Uri>()
         data.data?.let { chosen.add(it) }
@@ -602,6 +607,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val PICK_PDF = 41
+        private const val LIVE_SCAN_REQUEST = 42
         private val QUESTION_START = Regex("^\\s*(?:Q(?:uestion)?\\.?\\s*(?:No\\.?\\s*)?)?\\(?((?:\\d{1,3}))\\)?(?:\\s*[.)\\]:-]|\\s+)", RegexOption.IGNORE_CASE)
         private val SEARCH_STOP_WORDS = setOf("the", "and", "for", "with", "from", "what", "which", "find", "this", "that", "are", "was", "were", "into", "then", "than", "show", "scan")
     }
