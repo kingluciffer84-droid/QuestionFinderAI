@@ -532,7 +532,7 @@ class MainActivity : ComponentActivity() {
                                                         val qNo = when (rawQNo?.lowercase()) {
                                                             "i", "l", "|", "u" -> "1"
                                                             null -> "Not detected"
-                                                            else -> rawQNo
+                                                            else -> rawQNo.orEmpty()
                                                         }
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
                                                         if (clean.isNotBlank() && ranked.none {
