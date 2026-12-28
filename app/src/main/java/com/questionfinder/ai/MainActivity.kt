@@ -748,7 +748,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PICK_PDF = 41
         private const val LIVE_SCAN_REQUEST = 42
-        private val QUESTION_START = Regex("^\\s*(?:Q(?:uestion)?\\.?\\s*(?:No\\.?\\s*)?)?\\(?((?:\\d{1,3}))\\)?(?:\\s*[.)\\]:-]|\\s+)", RegexOption.IGNORE_CASE)
+        private val QUESTION_START = Regex("^\\s*Q(?:uestion)?\\.?\\s*(?:No\\.?\\s*)?\\(?((?:\\d{1,3}))\\)?(?:\\s*[.)\\]:-]|\\s+)", RegexOption.IGNORE_CASE)
         private val SEARCH_STOP_WORDS = setOf("the", "and", "for", "with", "from", "what", "which", "find", "this", "that", "are", "was", "were", "into", "then", "than", "show", "scan")
     }
 }
