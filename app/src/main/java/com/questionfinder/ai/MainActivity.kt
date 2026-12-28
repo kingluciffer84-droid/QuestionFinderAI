@@ -738,3 +738,5 @@ class MainActivity : ComponentActivity() {
         private val SEARCH_STOP_WORDS = setOf("the", "and", "for", "with", "from", "what", "which", "find", "this", "that", "are", "was", "were", "into", "then", "than", "show", "scan")
     }
 }
+
+// Results intentionally show only the printed question number and PDF page number.
