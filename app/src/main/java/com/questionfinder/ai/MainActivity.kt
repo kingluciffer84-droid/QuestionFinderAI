@@ -528,7 +528,12 @@ class MainActivity : ComponentActivity() {
                                                     val score = matchScore(queryNorm, queryTokens, block)
                                                     val minimumScore = if (queryTokens.size <= 3) 0.48f else 0.40f
                                                     if (score >= minimumScore) {
-                                                        val qNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1) ?: "Not detected"
+                                                        val rawQNo = QUESTION_START.find(block)?.groupValues?.getOrNull(1)
+                                                        val qNo = when (rawQNo?.lowercase()) {
+                                                            "i", "l", "|", "u" -> "1"
+                                                            null -> "Not detected"
+                                                            else -> rawQNo
+                                                        }
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
                                                         if (clean.isNotBlank() && ranked.none {
                                                             it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionNumber == qNo && normalize(it.second.questionText) == normalize(clean)
@@ -734,7 +739,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PICK_PDF = 41
         private const val LIVE_SCAN_REQUEST = 42
-        private val QUESTION_START = Regex("^\\s*Q(?:uestion)?\\.?\\s*(?:No\\.?\\s*)?\\(?((?:\\d{1,3}))\\)?(?:\\s*[.)\\]:-]|\\s+)", RegexOption.IGNORE_CASE)
+        private val QUESTION_START = Regex("^\\s*Q(?:uestion)?\\.?\\s*(?:No\\.?\\s*)?\\(?((?:\\d{1,3}|[Il|u]))\\)?(?:\\s*[.)\\]:-]|\\s+|$)", RegexOption.IGNORE_CASE)
         private val SEARCH_STOP_WORDS = setOf("the", "and", "for", "with", "from", "what", "which", "find", "this", "that", "are", "was", "were", "into", "then", "than", "show", "scan")
     }
 }
