@@ -441,7 +441,6 @@ class MainActivity : ComponentActivity() {
     private data class QuestionMatch(
         val pdfName: String,
         val pageNumber: Int,
-        val printedPageLabel: String,
         val questionNumber: String,
         val questionText: String
     )
@@ -533,7 +532,7 @@ class MainActivity : ComponentActivity() {
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
                                                         if (clean.isNotBlank() && ranked.none {
                                                             it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionNumber == qNo && normalize(it.second.questionText) == normalize(clean)
-                                                        }) ranked.add(score to QuestionMatch(name, pageNo, printedPageLabel(ocrTextForPage, pageNo), qNo, clean))
+                                                        }) ranked.add(score to QuestionMatch(name, pageNo, qNo, clean))
                                                     }
                                                 }
                                             }
@@ -606,11 +605,6 @@ class MainActivity : ComponentActivity() {
                                         setTypeface(null, android.graphics.Typeface.BOLD)
                                         setTextColor(0xFFF8FAFC.toInt())
                                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                                    card.addView(TextView(this).apply {
-                                        text = "${match.printedPageLabel}"
-                                        textSize = 13f
-                                        setTextColor(0xFF8FBCFF.toInt())
-                                    })
                                     listArea.addView(card, LinearLayout.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                                     ).apply { bottomMargin = 6 })
@@ -619,14 +613,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun printedPageLabel(pageText: String, pdfPageIndex: Int): String {
-        val pattern = Regex("(?im)^\\s*(?:page|p\\.)\\s*[:#-]?\\s*(\\d{1,4})\\s*$")
-        val lines = pageText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val edgeLines = (lines.take(3) + lines.takeLast(3)).distinct()
-        val printed = edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) }
-        return if (printed != null) "Printed page: $printed" else "Printed page: not detected"
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable =
