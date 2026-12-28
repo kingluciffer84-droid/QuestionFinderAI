@@ -33,7 +33,8 @@ class LiveScannerActivity : ComponentActivity() {
     private lateinit var overlay: TextOverlay
     private lateinit var hint: TextView
     private lateinit var cameraExecutor: ExecutorService
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val recognizerDelegate = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val recognizer by recognizerDelegate
     @Volatile private var latestText: String = ""
     @Volatile private var processing = false
 
@@ -150,11 +151,10 @@ class LiveScannerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
-        if (isInitializedRecognizer()) recognizer.close()
+        if (recognizerDelegate.isInitialized()) recognizer.close()
         super.onDestroy()
     }
 
-    private fun isInitializedRecognizer(): Boolean = true
 
     private class TextOverlay(context: android.content.Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
