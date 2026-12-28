@@ -535,9 +535,10 @@ class MainActivity : ComponentActivity() {
                                                             else -> rawQNo.orEmpty()
                                                         }
                                                         val clean = block.replace(Regex("\\s+"), " ").trim().take(650)
+                                                        val rankingScore = (score + if (rawQNo != null) 0.10f else -0.10f).coerceIn(0f, 1f)
                                                         if (clean.isNotBlank() && ranked.none {
                                                             it.second.pdfName == name && it.second.pageNumber == pageNo && it.second.questionNumber == qNo && normalize(it.second.questionText) == normalize(clean)
-                                                        }) ranked.add(score to QuestionMatch(name, pageNo, qNo, clean))
+                                                        }) ranked.add(rankingScore to QuestionMatch(name, pageNo, qNo, clean))
                                                     }
                                                 }
                                             }
