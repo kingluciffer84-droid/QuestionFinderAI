@@ -516,7 +516,7 @@ class MainActivity : ComponentActivity() {
                                                         } else {
                                                             ocrLines.sortedBy { it.second }
                                                         }
-                                                        val ocrText = orderedLines.joinToString("\\n") { it.third }
+                                                        val ocrText = orderedLines.joinToString("\n") { it.third }
                                                         val embeddedScore = matchScore(queryNorm, queryTokens, embeddedText)
                                                         val ocrScore = matchScore(queryNorm, queryTokens, ocrText)
                                                         if (ocrScore > embeddedScore) pageText = ocrText
