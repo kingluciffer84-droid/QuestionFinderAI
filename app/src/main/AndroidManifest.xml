@@ -3,6 +3,7 @@
     <application android:allowBackup="true" android:label="Question Finder AI"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
         <activity android:name=".LiveScannerActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".PdfMakerActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
