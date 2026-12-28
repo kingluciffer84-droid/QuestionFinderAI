@@ -17,6 +17,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -25,11 +27,13 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class LiveScannerActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
+    private lateinit var imageCapture: ImageCapture
     private lateinit var overlay: TextOverlay
     private lateinit var hint: TextView
     private lateinit var cameraExecutor: ExecutorService
@@ -89,6 +93,10 @@ class LiveScannerActivity : ComponentActivity() {
         }
         root.addView(hint)
         root.addView(Button(this).apply {
+            text = "Capture photo & select question"
+            setOnClickListener { captureQuestionPhoto() }
+        })
+        root.addView(Button(this).apply {
             text = "Use recognised text  →"
             setOnClickListener {
                 val value = latestText.trim()
@@ -107,18 +115,51 @@ class LiveScannerActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    private fun captureQuestionPhoto() {
+        val photo = File(cacheDir, "question_capture_${System.currentTimeMillis()}.jpg")
+        val options = ImageCapture.OutputFileOptions.Builder(photo).build()
+        imageCapture.takePicture(options, ContextCompat.getMainExecutor(this),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    startActivityForResult(
+                        Intent(this@LiveScannerActivity, CropQuestionActivity::class.java)
+                            .putExtra(CropQuestionActivity.EXTRA_IMAGE_PATH, photo.absolutePath),
+                        CROP_REQUEST
+                    )
+                }
+                override fun onError(exception: ImageCaptureException) {
+                    Toast.makeText(this@LiveScannerActivity, "Photo capture failed: ${exception.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            })
+    }
+
+    @Deprecated("Legacy result callback for crop review")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CROP_REQUEST && resultCode == RESULT_OK) {
+            val value = data?.getStringExtra(CropQuestionActivity.EXTRA_RECOGNISED_TEXT).orEmpty()
+            if (value.isNotBlank()) {
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_SCANNED_TEXT, value))
+                finish()
+            }
+        }
+    }
+
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             try {
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .build()
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyzeFrame(imageProxy) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, analysis)
             } catch (error: Exception) {
                 runOnUiThread { hint.text = "Camera could not start: " + (error.localizedMessage ?: "unknown error") }
             }
@@ -179,6 +220,7 @@ class LiveScannerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val CROP_REQUEST = 73
         const val EXTRA_SCANNED_TEXT = "scanned_question_text"
     }
 }
