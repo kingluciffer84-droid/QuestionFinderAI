@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(20)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
     }
@@ -55,7 +55,28 @@ class MainActivity : ComponentActivity() {
         if (activityResult.resultCode == RESULT_OK) {
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
             val imageUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
-            if (imageUris.isNotEmpty()) scanImageUris(imageUris)
+            val generatedPdfUri = scanResult?.pdf?.uri
+            if (generatedPdfUri != null) {
+                try {
+                    val folder = File(filesDir, "pdf_library").apply { mkdirs() }
+                    val target = File(folder, "Scanned_${System.currentTimeMillis()}.pdf")
+                    contentResolver.openInputStream(generatedPdfUri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (target.exists() && target.length() > 0) {
+                        pdfs[target.absolutePath] = target.name
+                        savePdfs()
+                        renderPdfs()
+                        status.text = "Your PDF library"
+                        toast("Scanned PDF saved in your library")
+                    } else {
+                        target.delete()
+                        toast("Could not save scanned PDF")
+                    }
+                } catch (error: Exception) {
+                    toast("PDF save failed: ${error.localizedMessage ?: "unknown error"}")
+                }
+            } else if (imageUris.isNotEmpty()) scanImageUris(imageUris)
             else toast("No scanned page received")
         } else {
             status.text = "Your PDF library"
@@ -92,6 +113,12 @@ class MainActivity : ComponentActivity() {
             backgroundTintList = ColorStateList.valueOf(0xFF6D5DFB.toInt())
             setTextColor(0xFFFFFFFF.toInt())
             setOnClickListener { openPdfPicker() }
+        })
+        root.addView(Button(this).apply {
+            text = "＋  Create PDF by Scanning Pages"
+            backgroundTintList = ColorStateList.valueOf(0xFF16A6A0.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            setOnClickListener { startGoogleDocumentScanner() }
         })
         root.addView(Button(this).apply {
             text = "▣  Scan Question"
