@@ -453,14 +453,11 @@ class MainActivity : ComponentActivity() {
             } finally { recognizer.close() }
 
             val results = ranked
-                .sortedWith(compareBy<Pair<Float, QuestionMatch>>(
-                    { it.second.pdfName.lowercase() },
-                    { it.second.pageNumber },
-                    { it.second.questionNumber }
-                ))
+                .sortedByDescending { it.first }
                 .distinctBy { (_, match) ->
                     Triple(match.pdfName, match.pageNumber, match.questionNumber + "|" + normalize(match.questionText))
                 }
+                .take(5)
                 .map { it.second }
 
             runOnUiThread {
@@ -532,7 +529,7 @@ class MainActivity : ComponentActivity() {
         val lines = pageText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val edgeLines = (lines.take(3) + lines.takeLast(3)).distinct()
         val printed = edgeLines.firstNotNullOfOrNull { pattern.find(it)?.groupValues?.getOrNull(1) }
-        return if (printed != null) "Printed page: $printed" else "PDF page: $pdfPageIndex (printed number not detected)"
+        return if (printed != null) "Printed page: $printed" else "Printed page: not detected"
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable =
