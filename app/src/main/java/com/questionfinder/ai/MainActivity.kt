@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
             text = "▣  Scan Question"
             backgroundTintList = ColorStateList.valueOf(0xFF25365A.toInt())
             setTextColor(0xFFFFFFFF.toInt())
-            setOnClickListener { startActivityForResult(Intent(this, LiveScannerActivity::class.java), LIVE_SCAN_REQUEST) }
+            setOnClickListener { startActivityForResult(Intent(this@MainActivity, LiveScannerActivity::class.java), LIVE_SCAN_REQUEST) }
         })
         searchInput = EditText(this).apply {
             hint = "Scan a question or type keywords"
