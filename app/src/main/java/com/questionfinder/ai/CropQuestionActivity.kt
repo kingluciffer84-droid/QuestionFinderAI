@@ -31,7 +31,7 @@ class CropQuestionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val path = intent.getStringExtra(EXTRA_IMAGE_PATH)
-        bitmap = if (path != null) BitmapFactory.decodeFile(path) else null
+        bitmap = (if (path != null) BitmapFactory.decodeFile(path) else null)
             ?: run { finish(); return }
         buildUi()
     }
