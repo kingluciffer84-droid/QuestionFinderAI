@@ -56,7 +56,11 @@ class MainActivity : ComponentActivity() {
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
             val imageUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
             val generatedPdfUri = scanResult?.pdf?.uri
-            if (generatedPdfUri != null) {
+            if (imageUris.isNotEmpty()) {
+                val editorIntent = Intent(this, PdfMakerActivity::class.java)
+                    .putStringArrayListExtra(PdfMakerActivity.EXTRA_PAGE_URIS, ArrayList(imageUris.map { it.toString() }))
+                pdfMakerLauncher.launch(editorIntent)
+            } else if (generatedPdfUri != null) {
                 try {
                     val folder = File(filesDir, "pdf_library").apply { mkdirs() }
                     val target = File(folder, "Scanned_${System.currentTimeMillis()}.pdf")
@@ -76,10 +80,25 @@ class MainActivity : ComponentActivity() {
                 } catch (error: Exception) {
                     toast("PDF save failed: ${error.localizedMessage ?: "unknown error"}")
                 }
-            } else if (imageUris.isNotEmpty()) scanImageUris(imageUris)
-            else toast("No scanned page received")
+            } else toast("No scanned page received")
         } else {
             status.text = "Your PDF library"
+        }
+    }
+
+    private val pdfMakerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val path = result.data?.getStringExtra(PdfMakerActivity.EXTRA_SAVED_PATH).orEmpty()
+            val name = result.data?.getStringExtra(PdfMakerActivity.EXTRA_SAVED_NAME).orEmpty()
+            if (path.isNotBlank() && File(path).exists()) {
+                pdfs[path] = name.ifBlank { File(path).name }
+                savePdfs()
+                renderPdfs()
+                status.text = "Your PDF library"
+                toast("PDF added to your searchable library")
+            }
         }
     }
 
